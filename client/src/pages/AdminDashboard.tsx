@@ -77,7 +77,7 @@ export default function AdminDashboard() {
   });
 
   // Queries
-  const { data: user, isLoading: userLoading, isError: userError } = useQuery({ 
+  const { data: user, isLoading: userLoading, isError: userError } = useQuery<{ id: number; email: string; fullName: string; role?: string | null }>({ 
     queryKey: ["/api/user"],
     retry: false,
     staleTime: 5 * 60 * 1000 // Cache for 5 mins
@@ -113,7 +113,21 @@ export default function AdminDashboard() {
     mutationFn: async (data: any) => apiRequest("POST", "/api/courses", data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/courses"] });
-      setCourseForm({ title: "", description: "", price: "499", thumbnail: "", demoVideoUrl: "", isPublished: true });
+      setCourseForm({
+        title: "",
+        description: "",
+        price: "499",
+        originalPrice: "1999",
+        thumbnail: "",
+        demoVideoUrl: "",
+        tutorName: "",
+        tutorImage: "",
+        tutorLinkedin: "",
+        tutorDesignation: "",
+        whatWillLearn: "",
+        prerequisites: "",
+        isPublished: true
+      });
       toast({ title: "Success", description: "Course created" });
     }
   });

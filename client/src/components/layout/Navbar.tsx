@@ -23,7 +23,7 @@ export function Navbar() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
 
-  const { data: user } = useQuery({
+  const { data: user } = useQuery<{ id: number; email: string; fullName: string; role?: string | null }>({
     queryKey: ["/api/user"],
     retry: false,
   });

@@ -57,40 +57,50 @@ export const Reviews = () => {
       name: "Shankargouda Patil",
       role: "Full Stack Intern",
       content: "I had a great learning experience at SkyForger Technologies working on a MERN stack project. It improved my practical web development skills and gave me valuable real-world exposure.",
+      linkedinUrl: null,
+      imageUrl: null,
       rating: 5,
-      createdAt: new Date().toISOString()
+      createdAt: new Date()
     },
     {
       id: 2,
       name: "Anjali Kodoli",
       role: "Full Stack Intern",
       content: "This internship strengthened my development skills and gave me confidence in solving real-world problems.",
+      linkedinUrl: null,
+      imageUrl: null,
       rating: 5,
-      createdAt: new Date().toISOString()
+      createdAt: new Date()
     },
     {
       id: 3,
       name: "Soniya Patil",
       role: "Full Stack Intern",
       content: "It helped me understand real-world software development, teamwork, task management, and meeting deadlines effectively.",
+      linkedinUrl: null,
+      imageUrl: null,
       rating: 5,
-      createdAt: new Date().toISOString()
+      createdAt: new Date()
     },
     {
       id: 4,
       name: "Sheetal DP",
       role: "Full Stack Intern",
       content: "The hands-on projects and mentorship helped me build a strong portfolio and improve my problem-solving skills.",
+      linkedinUrl: null,
+      imageUrl: null,
       rating: 5,
-      createdAt: new Date().toISOString()
+      createdAt: new Date()
     },
     {
       id: 5,
       name: "Sheetal Kulkarni",
       role: "AI Intern",
       content: "Great learning experience with real projects and excellent mentor support throughout the program.",
+      linkedinUrl: null,
+      imageUrl: null,
       rating: 5,
-      createdAt: new Date().toISOString()
+      createdAt: new Date()
     }
   ];
 

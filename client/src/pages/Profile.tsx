@@ -11,7 +11,7 @@ import { User, Mail, Lock, Loader2, Save } from "lucide-react";
 
 export default function Profile() {
   const { toast } = useToast();
-  const { data: user, isLoading } = useQuery({ queryKey: ["/api/user"] });
+  const { data: user, isLoading } = useQuery<{ id: number; email: string; fullName: string; role?: string | null }>({ queryKey: ["/api/user"] });
   
   const [fullName, setFullName] = useState("");
   const [password, setPassword] = useState("");

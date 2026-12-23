@@ -22,7 +22,7 @@ export default function Auth() {
   const [formData, setFormData] = useState({ email: "", otp: "", fullName: "", password: "" });
   const returnTo = new URLSearchParams(window.location.search).get("returnTo") || "/courses";
 
-  const { data: user } = useQuery({ 
+  const { data: user } = useQuery<{ id: number; email: string; fullName: string; role?: string | null }>({ 
     queryKey: ["/api/user"],
     retry: false
   });

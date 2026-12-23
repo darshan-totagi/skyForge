@@ -196,7 +196,8 @@ export type InsertApplication = z.infer<typeof insertApplicationSchema>;
 export type CreateApplicationRequest = InsertApplication;
 
 export type ContactMessage = typeof contactMessages.$inferSelect;
-export type CreateContactMessageRequest = z.infer<typeof insertContactMessageSchema>;
+export type InsertContactMessage = z.infer<typeof insertContactMessageSchema>;
+export type CreateContactMessageRequest = InsertContactMessage;
 
 export type Ad = typeof ads.$inferSelect;
 export type CreateAdRequest = z.infer<typeof insertAdSchema>;
@@ -204,6 +205,7 @@ export type UpdateAdRequest = Partial<CreateAdRequest>;
 
 export type Review = typeof reviews.$inferSelect;
 export type InsertReview = z.infer<typeof insertReviewSchema>;
+export type CreateReviewRequest = InsertReview;
 
 export type Certificate = typeof certificates.$inferSelect;
 export type InsertCertificate = z.infer<typeof insertCertificateSchema>;
