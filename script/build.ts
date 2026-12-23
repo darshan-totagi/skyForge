@@ -33,6 +33,10 @@ const allowlist = [
 ];
 
 async function buildAll() {
+  // Vite honours an existing NODE_ENV, so a "development" value in the build
+  // environment would ship React's development build to visitors.
+  process.env.NODE_ENV = "production";
+
   await rm("dist", { recursive: true, force: true });
 
   console.log("building client...");
