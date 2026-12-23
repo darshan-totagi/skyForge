@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Link } from "wouter";
 import { PlayCircle, Clock, Award, Loader2, BookOpen } from "lucide-react";
 import type { Enrollment, Course } from "@shared/schema";
+import { COURSES } from "@/data/courses";
 import { useState, useEffect } from "react";
 
 const loadingPrompts = [
@@ -123,7 +124,18 @@ export default function MyCourses() {
     );
   }
 
-  const myCourses = allCourses?.filter(c => enrollments?.some(e => e.courseId === c.id)) || [];
+  const dbCourses = allCourses?.filter(c => enrollments?.some(e => e.courseId === c.id)) || [];
+  const staticCourses = COURSES
+    .filter(c => enrollments?.some(e => e.courseId === c.id) && !dbCourses.some(d => d.id === c.id))
+    .map(c => ({
+      id: c.id,
+      title: c.title,
+      thumbnail: c.image,
+    }));
+  const myCourses = [
+    ...dbCourses.map(c => ({ id: c.id, title: c.title, thumbnail: c.thumbnail })),
+    ...staticCourses,
+  ];
 
   return (
     <MainLayout>

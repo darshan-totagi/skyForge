@@ -477,17 +477,30 @@ export async function registerRoutes(
     }
   });
 
-  // Certification course payment endpoints (works with or without DB login)
+  // Certification course payment endpoints (login required so enrollment is tied to the paying user)
   const CERTIFICATION_COURSE_PRICES: Record<number, { title: string; amountPaise: number }> = {
     1: { title: "Python Certification", amountPaise: 19900 }, // ₹199
   };
 
-  app.post("/api/payments/certification/create-order", async (req, res) => {
+  app.post("/api/payments/certification/create-order", requireAuth, async (req, res) => {
     const courseId = Number(req.body?.courseId);
     const courseConfig = CERTIFICATION_COURSE_PRICES[courseId];
 
     if (!courseConfig) {
       return res.status(404).json({ message: "Certification course not found" });
+    }
+
+    const userId = (req.session as any).userId as number;
+    let userEmail = "";
+    let userName = "";
+    try {
+      const user = await storage.getUser(userId);
+      if (user) {
+        userEmail = user.email;
+        userName = user.fullName;
+      }
+    } catch (dbErr) {
+      console.warn("Could not fetch user details for order notes:", (dbErr as Error).message);
     }
 
     const serverKeyId = process.env.RAZORPAY_KEY_ID || "";
@@ -499,8 +512,11 @@ export async function registerRoutes(
         const order = await razorpay.orders.create({
           amount: courseConfig.amountPaise,
           currency: "INR",
-          receipt: `cert_course_${courseId}_${Date.now()}`,
+          receipt: `cert_c${courseId}_u${userId}_${Date.now()}`,
           notes: {
+            user_id: String(userId),
+            user_email: userEmail,
+            user_name: userName,
             course_id: String(courseId),
             course_title: courseConfig.title,
           },
@@ -518,7 +534,7 @@ export async function registerRoutes(
         const status = err?.statusCode === 401 || err?.statusCode === 403 ? 401 : 500;
         const message =
           status === 401
-            ? "Razorpay authentication failed. Check that RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in .env use KEY=VALUE format and match an active Razorpay key pair."
+            ? "Razorpay authentication failed. Check that RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET are active matching keys in your server environment."
             : err?.error?.description || "Failed to create Razorpay order";
         return res.status(status).json({ message });
       }
@@ -539,7 +555,7 @@ export async function registerRoutes(
     });
   });
 
-  app.post("/api/payments/certification/verify", async (req, res) => {
+  app.post("/api/payments/certification/verify", requireAuth, async (req, res) => {
     const {
       courseId,
       razorpay_payment_id,
@@ -547,7 +563,8 @@ export async function registerRoutes(
       razorpay_signature,
     } = req.body || {};
 
-    if (!CERTIFICATION_COURSE_PRICES[Number(courseId)]) {
+    const numericCourseId = Number(courseId);
+    if (!CERTIFICATION_COURSE_PRICES[numericCourseId]) {
       return res.status(404).json({ message: "Certification course not found" });
     }
 
@@ -555,6 +572,7 @@ export async function registerRoutes(
       return res.status(400).json({ message: "Missing razorpay_payment_id" });
     }
 
+    const userId = (req.session as any).userId as number;
     const serverKeySecret = process.env.RAZORPAY_KEY_SECRET || "";
 
     if (serverKeySecret && razorpay_order_id && razorpay_signature) {
@@ -571,17 +589,21 @@ export async function registerRoutes(
         });
       }
 
-      // Best-effort DB enrollment if user is logged in and DB is reachable
-      const userId = (req.session as any)?.userId;
-      if (userId) {
-        try {
-          await storage.enrollUser(userId, Number(courseId), {
+      // Save enrollment record for the logged-in user (skip duplicate rows)
+      let enrollment: any = undefined;
+      try {
+        const existingEnrollments = await storage.getUserEnrollments(userId);
+        const already = existingEnrollments.find((e) => e.courseId === numericCourseId);
+        if (already) {
+          enrollment = already;
+        } else {
+          enrollment = await storage.enrollUser(userId, numericCourseId, {
             paymentId: razorpay_payment_id,
             orderId: razorpay_order_id,
           });
-        } catch (dbErr) {
-          console.warn("Skipping DB enrollment save (DB unavailable):", (dbErr as Error).message);
         }
+      } catch (dbErr) {
+        console.warn("Could not save DB enrollment record:", (dbErr as Error).message);
       }
 
       return res.json({
@@ -590,6 +612,7 @@ export async function registerRoutes(
         mode: "order",
         paymentId: razorpay_payment_id,
         orderId: razorpay_order_id,
+        enrollment,
       });
     }
 
@@ -599,7 +622,7 @@ export async function registerRoutes(
         verified: false,
         mode: "client_checkout",
         paymentId: razorpay_payment_id,
-        message: "Payment recorded in client checkout mode. Add RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET to .env for server-side signature verification.",
+        message: "Payment recorded in client checkout mode. Add RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET to server environment for signature verification.",
       });
     }
 
