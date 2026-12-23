@@ -20,6 +20,7 @@ export default function Auth() {
   const [showPassword, setShowPassword] = useState(false);
   const [step, setStep] = useState<"email" | "otp">("email");
   const [formData, setFormData] = useState({ email: "", otp: "", fullName: "", password: "" });
+  const returnTo = new URLSearchParams(window.location.search).get("returnTo") || "/courses";
 
   const { data: user } = useQuery({ 
     queryKey: ["/api/user"],
@@ -31,10 +32,10 @@ export default function Auth() {
       if (user.role?.trim() === "admin") {
         setLocation("/admin");
       } else {
-        setLocation("/courses");
+        setLocation(returnTo);
       }
     }
-  }, [user, setLocation]);
+  }, [user, setLocation, returnTo]);
 
   const loginMutation = useMutation({
     mutationFn: async (data: any) => {
@@ -47,7 +48,7 @@ export default function Auth() {
       if (res.user?.role?.trim() === "admin") {
         window.location.href = "/admin";
       } else {
-        window.location.href = "/courses";
+        window.location.href = returnTo;
       }
     }
   });
@@ -73,7 +74,7 @@ export default function Auth() {
       if (res.user?.role?.trim() === "admin") {
         window.location.href = "/admin";
       } else {
-        window.location.href = "/courses";
+        window.location.href = returnTo;
       }
     }
   });

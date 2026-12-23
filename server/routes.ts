@@ -306,27 +306,131 @@ export async function registerRoutes(
 
   // === PAYMENTS ===
 
-  app.post("/api/payments/create-order", requireAuth, async (req, res) => {
-    const { courseId } = req.body;
-    const course = await storage.getCourse(Number(courseId));
-    
-    if (!course) return res.status(404).json({ message: "Course not found" });
+  // Generic create-order endpoint (as requested) - accepts amount directly
+  app.post("/api/create-order", requireAuth, async (req, res) => {
+    const { amount, currency = "INR", receipt } = req.body;
+
+    if (!amount || typeof amount !== "number") {
+      return res.status(400).json({ message: "Amount is required and must be a number" });
+    }
+
+    if (amount < 100) {
+      return res.status(400).json({ message: "Minimum amount is 100 paise (₹1)" });
+    }
+
+    if (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET) {
+      return res.status(401).json({ message: "Razorpay credentials not configured on server" });
+    }
 
     try {
       const options = {
-        amount: Math.round(Number(course.price) * 100), // amount in the smallest currency unit (paise)
-        currency: "INR",
-        receipt: `receipt_${Date.now()}`,
+        amount: Math.round(amount),
+        currency,
+        receipt: receipt || `receipt_${Date.now()}`,
       };
 
       const order = await razorpay.orders.create(options);
-      res.json(order);
-    } catch (err) {
-      console.error("Razorpay Order Error:", err);
+      res.json({
+        order_id: order.id,
+        amount: order.amount,
+        currency: order.currency,
+        receipt: order.receipt,
+      });
+    } catch (err: any) {
+      console.error("Razorpay Create Order Error:", err);
+      if (err.statusCode === 401 || err.statusCode === 403) {
+        return res.status(401).json({ message: "Razorpay authentication failed" });
+      }
+      res.status(500).json({ message: "Failed to create payment order", error: err.message });
+    }
+  });
+
+  // Course-specific create-order endpoint (backward compatible)
+  app.post("/api/payments/create-order", requireAuth, async (req, res) => {
+    const { courseId } = req.body;
+
+    if (!courseId) {
+      return res.status(400).json({ message: "Course ID is required" });
+    }
+
+    const course = await storage.getCourse(Number(courseId));
+    if (!course) return res.status(404).json({ message: "Course not found" });
+
+    const priceNumeric = Number(String(course.price).replace(/[^0-9.]/g, ""));
+    if (isNaN(priceNumeric) || priceNumeric <= 0) {
+      return res.status(400).json({ message: "Course has an invalid price" });
+    }
+
+    const amount = Math.round(priceNumeric * 100);
+
+    if (amount < 100) {
+      return res.status(400).json({ message: "Course price below minimum threshold of ₹1" });
+    }
+
+    if (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET) {
+      return res.status(401).json({ message: "Razorpay credentials not configured on server" });
+    }
+
+    try {
+      const options = {
+        amount,
+        currency: "INR",
+        receipt: `receipt_course_${courseId}_${Date.now()}`,
+      };
+
+      const order = await razorpay.orders.create(options);
+      res.json({
+        id: order.id,
+        order_id: order.id,
+        amount: order.amount,
+        currency: order.currency,
+      });
+    } catch (err: any) {
+      console.error("Razorpay Course Order Error:", err);
+      if (err.statusCode === 401 || err.statusCode === 403) {
+        return res.status(401).json({ message: "Razorpay authentication failed" });
+      }
       res.status(500).json({ message: "Failed to create payment order" });
     }
   });
 
+  // Generic verify-payment endpoint (as requested)
+  app.post("/api/verify-payment", requireAuth, async (req, res) => {
+    const { 
+      razorpay_order_id, 
+      razorpay_payment_id, 
+      razorpay_signature 
+    } = req.body;
+
+    if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
+      return res.status(400).json({ 
+        message: "Missing required fields: razorpay_order_id, razorpay_payment_id, razorpay_signature" 
+      });
+    }
+
+    if (!process.env.RAZORPAY_KEY_SECRET) {
+      return res.status(401).json({ message: "Razorpay secret not configured on server" });
+    }
+
+    try {
+      const body = razorpay_order_id + "|" + razorpay_payment_id;
+      const expectedSignature = crypto
+        .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
+        .update(body.toString())
+        .digest("hex");
+
+      if (expectedSignature === razorpay_signature) {
+        res.json({ success: true, message: "Payment signature verified" });
+      } else {
+        res.status(400).json({ success: false, message: "Invalid payment signature" });
+      }
+    } catch (err: any) {
+      console.error("Verify Payment Error:", err);
+      res.status(500).json({ message: "Internal error during payment verification" });
+    }
+  });
+
+  // Course-specific verify endpoint with enrollment (backward compatible)
   app.post("/api/payments/verify", requireAuth, async (req, res) => {
     const { 
       razorpay_order_id, 
@@ -334,24 +438,183 @@ export async function registerRoutes(
       razorpay_signature,
       courseId 
     } = req.body;
+
+    if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
+      return res.status(400).json({ 
+        message: "Missing required fields: razorpay_order_id, razorpay_payment_id, razorpay_signature" 
+      });
+    }
+
+    if (!courseId) {
+      return res.status(400).json({ message: "Course ID is required" });
+    }
+
+    if (!process.env.RAZORPAY_KEY_SECRET) {
+      return res.status(401).json({ message: "Razorpay secret not configured on server" });
+    }
+
     const userId = (req.session as any).userId;
 
-    const body = razorpay_order_id + "|" + razorpay_payment_id;
-    const expectedSignature = crypto
-      .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET || "")
-      .update(body.toString())
-      .digest("hex");
+    try {
+      const body = razorpay_order_id + "|" + razorpay_payment_id;
+      const expectedSignature = crypto
+        .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
+        .update(body.toString())
+        .digest("hex");
 
-    if (expectedSignature === razorpay_signature) {
-      // Payment verified
-      const enrollment = await storage.enrollUser(userId, Number(courseId), {
-        paymentId: razorpay_payment_id,
-        orderId: razorpay_order_id
-      });
-      res.json({ success: true, enrollment });
-    } else {
-      res.status(400).json({ message: "Invalid payment signature" });
+      if (expectedSignature === razorpay_signature) {
+        const enrollment = await storage.enrollUser(userId, Number(courseId), {
+          paymentId: razorpay_payment_id,
+          orderId: razorpay_order_id
+        });
+        res.json({ success: true, enrollment });
+      } else {
+        res.status(400).json({ success: false, message: "Invalid payment signature" });
+      }
+    } catch (err: any) {
+      console.error("Course Payment Verify Error:", err);
+      res.status(500).json({ message: "Internal error during payment verification" });
     }
+  });
+
+  // Certification course payment endpoints (works with or without DB login)
+  const CERTIFICATION_COURSE_PRICES: Record<number, { title: string; amountPaise: number }> = {
+    1: { title: "Python Certification", amountPaise: 19900 }, // ₹199
+  };
+
+  app.post("/api/payments/certification/create-order", async (req, res) => {
+    const courseId = Number(req.body?.courseId);
+    const courseConfig = CERTIFICATION_COURSE_PRICES[courseId];
+
+    if (!courseConfig) {
+      return res.status(404).json({ message: "Certification course not found" });
+    }
+
+    const serverKeyId = process.env.RAZORPAY_KEY_ID || "";
+    const serverKeySecret = process.env.RAZORPAY_KEY_SECRET || "";
+    const clientKeyId = process.env.VITE_RAZORPAY_KEY_ID || "";
+
+    if (serverKeyId && serverKeySecret) {
+      try {
+        const order = await razorpay.orders.create({
+          amount: courseConfig.amountPaise,
+          currency: "INR",
+          receipt: `cert_course_${courseId}_${Date.now()}`,
+          notes: {
+            course_id: String(courseId),
+            course_title: courseConfig.title,
+          },
+        });
+
+        return res.json({
+          mode: "order",
+          key: serverKeyId,
+          order_id: order.id,
+          amount: order.amount,
+          currency: order.currency,
+        });
+      } catch (err: any) {
+        console.error("Certification Razorpay Order Error:", err);
+        const status = err?.statusCode === 401 || err?.statusCode === 403 ? 401 : 500;
+        const message =
+          status === 401
+            ? "Razorpay authentication failed. Check that RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in .env use KEY=VALUE format and match an active Razorpay key pair."
+            : err?.error?.description || "Failed to create Razorpay order";
+        return res.status(status).json({ message });
+      }
+    }
+
+    if (clientKeyId) {
+      return res.json({
+        mode: "client_checkout",
+        key: clientKeyId,
+        amount: courseConfig.amountPaise,
+        currency: "INR",
+        message: "Server RAZORPAY_KEY_SECRET not set; using Razorpay test checkout without order signature verification.",
+      });
+    }
+
+    return res.status(503).json({
+      message: "Razorpay credentials are not configured on the server.",
+    });
+  });
+
+  app.post("/api/payments/certification/verify", async (req, res) => {
+    const {
+      courseId,
+      razorpay_payment_id,
+      razorpay_order_id,
+      razorpay_signature,
+    } = req.body || {};
+
+    if (!CERTIFICATION_COURSE_PRICES[Number(courseId)]) {
+      return res.status(404).json({ message: "Certification course not found" });
+    }
+
+    if (!razorpay_payment_id) {
+      return res.status(400).json({ message: "Missing razorpay_payment_id" });
+    }
+
+    const serverKeySecret = process.env.RAZORPAY_KEY_SECRET || "";
+
+    if (serverKeySecret && razorpay_order_id && razorpay_signature) {
+      const expectedSignature = crypto
+        .createHmac("sha256", serverKeySecret)
+        .update(`${razorpay_order_id}|${razorpay_payment_id}`)
+        .digest("hex");
+
+      if (expectedSignature !== razorpay_signature) {
+        return res.status(400).json({
+          success: false,
+          verified: false,
+          message: "Invalid payment signature",
+        });
+      }
+
+      // Best-effort DB enrollment if user is logged in and DB is reachable
+      const userId = (req.session as any)?.userId;
+      if (userId) {
+        try {
+          await storage.enrollUser(userId, Number(courseId), {
+            paymentId: razorpay_payment_id,
+            orderId: razorpay_order_id,
+          });
+        } catch (dbErr) {
+          console.warn("Skipping DB enrollment save (DB unavailable):", (dbErr as Error).message);
+        }
+      }
+
+      return res.json({
+        success: true,
+        verified: true,
+        mode: "order",
+        paymentId: razorpay_payment_id,
+        orderId: razorpay_order_id,
+      });
+    }
+
+    if (!serverKeySecret) {
+      return res.json({
+        success: true,
+        verified: false,
+        mode: "client_checkout",
+        paymentId: razorpay_payment_id,
+        message: "Payment recorded in client checkout mode. Add RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET to .env for server-side signature verification.",
+      });
+    }
+
+    return res.status(400).json({
+      success: false,
+      verified: false,
+      message: "Missing razorpay_order_id or razorpay_signature",
+    });
+  });
+
+  // User enrollments endpoint
+  app.get("/api/user/enrollments", requireAuth, async (req, res) => {
+    const userId = (req.session as any).userId;
+    const enrollments = await storage.getUserEnrollments(userId);
+    res.json(enrollments);
   });
 
   // Removed old admin login endpoint as it's unified now
