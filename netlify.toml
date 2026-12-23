@@ -1,0 +1,7 @@
+[build.environment]
+  # These variables are stored as secrets but hold public values that are
+  # expected in the source and the built site:
+  #   EMAIL_USER - the contact address shown on the site
+  #   NODE_ENV   - an ordinary word that also appears in page copy
+  # Every other secret variable is still scanned. Do not add real credentials here.
+  SECRETS_SCAN_OMIT_KEYS = "EMAIL_USER,NODE_ENV"
